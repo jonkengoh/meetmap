@@ -1,6 +1,9 @@
 
 import pytest
 from pydantic import ValidationError
+from app.rooms.schemas import RoomLookupResponse
+
+
 
 from app.rooms.schemas import RoomCreateRequest, RoomStatus, RoomType
 
@@ -67,3 +70,34 @@ def test_room_status_values():
     assert RoomStatus.ACTIVE == "active"
     assert RoomStatus.EXPIRED == "expired"
     assert RoomStatus.CLOSED == "closed"
+
+
+def test_room_lookup_response_accepts_valid_data():
+    response = RoomLookupResponse(
+        room_code="HK3N76",
+        name="Dinner Meetup",
+        room_type="temporary",
+        status="active",
+        created_at="2026-11-29T10:00:00Z",
+        expires_at="2026-11-30T10:00:00Z",
+        participant_count=3,
+    )
+
+    assert response.room_code == "HK3N76"
+    assert response.name == "Dinner Meetup"
+    assert response.participant_count == 3
+
+
+def test_room_lookup_response_accepts_persistent_room():
+    response = RoomLookupResponse(
+        room_code="HK3N76",
+        name=None,
+        room_type="persistent",
+        status="active",
+        created_at="2026-11-29T10:00:00Z",
+        expires_at=None,
+        participant_count=1,
+    )
+
+    assert response.expires_at is None
+    assert response.name is None

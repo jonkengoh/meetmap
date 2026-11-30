@@ -56,3 +56,13 @@ class RoomCreateResponse(BaseModel):
     participant_id: str
     display_name: str
     session_token: str
+
+
+class RoomLookupResponse(BaseModel):
+    room_code: str
+    name: str | None
+    room_type: RoomType
+    status: RoomStatus
+    created_at: datetime
+    expires_at: datetime | None
+    participant_count: int

@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.participants.models import Participant
@@ -62,3 +62,40 @@ def create_room(
     db.refresh(participant)
 
     return room, participant, session_token
+
+
+def lookup_room(
+    db: Session,
+    room_code: str,
+) -> tuple[Room, int] | None:
+
+    room_code = room_code.strip().upper()
+
+    room = db.query(Room).filter_by(room_code=room_code).first()
+
+    if room is None:
+        return None
+
+    now = datetime.now(timezone.utc)
+
+    # SQLite may return naive datetimes even when timezone=True.
+    expires_at = room.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if (
+        room.status == RoomStatus.ACTIVE
+        and expires_at is not None
+        and expires_at <= now
+    ):
+        room.status = RoomStatus.EXPIRED
+        db.commit()
+        db.refresh(room)
+
+    participant_count = (
+        db.query(func.count(Participant.id))
+        .filter_by(room_id=room.id)
+        .scalar()
+    )
+
+    return room, participant_count

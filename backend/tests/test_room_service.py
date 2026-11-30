@@ -8,7 +8,7 @@ from app.database import Base
 from app.participants.models import Participant
 from app.rooms.models import Room
 from app.rooms.schemas import RoomCreateRequest, RoomType
-from app.rooms.service import create_room
+from app.rooms.service import create_room, lookup_room
 
 
 @pytest.fixture
@@ -87,3 +87,34 @@ def test_room_and_participant_are_persisted(db):
 
     assert stored_room is not None
     assert stored_participant is not None
+
+
+def test_lookup_room_returns_room_and_participant_count(db):
+    request = RoomCreateRequest()
+    room, participant, _ = create_room(db, request)
+
+    result = lookup_room(db, room.room_code)
+
+    assert result is not None
+    retrieved_room, participant_count = result
+
+    assert retrieved_room.id == room.id
+    assert participant_count == 1
+
+
+def test_lookup_room_normalises_room_code(db):
+    request = RoomCreateRequest()
+    room, _, _ = create_room(db, request)
+
+    result = lookup_room(db, room.room_code.lower())
+
+    assert result is not None
+    retrieved_room, _ = result
+
+    assert retrieved_room.room_code == room.room_code
+
+
+def test_lookup_room_returns_none_for_missing_room(db):
+    result = lookup_room(db, "ZZZZZZ")
+
+    assert result is None
