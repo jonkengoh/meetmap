@@ -33,7 +33,7 @@ def testing_session_factory():
 
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    
+
 
 @pytest.fixture
 def client(testing_session_factory):
@@ -148,3 +148,42 @@ def test_room_and_participant_are_stored(
         assert room is not None
         assert participant is not None
         assert participant.is_owner is True
+
+
+def test_lookup_room_returns_room(client):
+    create_response = client.post("/rooms", json={})
+    assert create_response.status_code == 201
+
+    room_code = create_response.json()["room_code"]
+
+    lookup_response = client.get(f"/rooms/{room_code}")
+
+    assert lookup_response.status_code == 200
+
+    data = lookup_response.json()
+
+    assert data["room_code"] == room_code
+    assert data["status"] == "active"
+    assert data["room_type"] == "temporary"
+    assert data["participant_count"] == 1
+    assert "session_token" not in data
+    assert "participant_id" not in data
+def test_lookup_room_accepts_lowercase_code(client):
+    create_response = client.post("/rooms", json={})
+    assert create_response.status_code == 201
+
+    room_code = create_response.json()["room_code"]
+
+    lookup_response = client.get(
+        f"/rooms/{room_code.lower()}"
+    )
+
+    assert lookup_response.status_code == 200
+    assert lookup_response.json()["room_code"] == room_code
+
+
+def test_lookup_room_returns_404_for_missing_room(client):
+    response = client.get("/rooms/ZZZZZZ")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Room not found."

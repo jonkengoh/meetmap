@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, HTTPException
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db
-from app.rooms.schemas import RoomCreateRequest, RoomCreateResponse
-from app.rooms.service import create_room
+from app.rooms.schemas import RoomCreateRequest, RoomCreateResponse, RoomLookupResponse
+from app.rooms.service import create_room, lookup_room
 
 
 router = APIRouter(
@@ -34,4 +34,32 @@ def create_room_endpoint(
         participant_id=participant.id,
         display_name=participant.display_name,
         session_token=session_token,
+    )
+
+@router.get(
+    "/{room_code}",
+    response_model=RoomLookupResponse,
+)
+def lookup_room_endpoint(
+    room_code: str,
+    db: Session = Depends(get_db),
+):
+    result = lookup_room(db, room_code)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Room not found.",
+        )
+
+    room, participant_count = result
+
+    return RoomLookupResponse(
+        room_code=room.room_code,
+        name=room.name,
+        room_type=room.room_type,
+        status=room.status,
+        created_at=room.created_at,
+        expires_at=room.expires_at,
+        participant_count=participant_count,
     )
