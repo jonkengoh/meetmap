@@ -66,3 +66,24 @@ class RoomLookupResponse(BaseModel):
     created_at: datetime
     expires_at: datetime | None
     participant_count: int
+
+
+class JoinRoomRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=40)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_display_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Display name cannot be empty.")
+
+        return value
+
+
+class JoinRoomResponse(BaseModel):
+    room_code: str
+    participant_id: str
+    display_name: str
+    session_token: str

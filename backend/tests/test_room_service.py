@@ -10,6 +10,22 @@ from app.rooms.models import Room
 from app.rooms.schemas import RoomCreateRequest, RoomType
 from app.rooms.service import create_room, lookup_room
 
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+from app.rooms.schemas import (
+    JoinRoomRequest,
+    RoomCreateRequest,
+    RoomStatus,
+    RoomType,
+)
+from app.rooms.service import (
+    create_room,
+    join_room,
+    lookup_room,
+    RoomNotJoinableError,
+)
+
 
 @pytest.fixture
 def db():
@@ -118,3 +134,85 @@ def test_lookup_room_returns_none_for_missing_room(db):
     result = lookup_room(db, "ZZZZZZ")
 
     assert result is None
+
+
+def test_join_room_creates_participant(db):
+    room, _, _ = create_room(db, RoomCreateRequest())
+
+    request = JoinRoomRequest(display_name="Alice")
+    result = join_room(db, room.room_code, request)
+
+    assert result is not None
+
+    joined_room, participant, session_token = result
+
+    assert joined_room.id == room.id
+    assert participant.display_name == "Alice"
+    assert participant.room_id == room.id
+    assert participant.is_owner is False
+    assert session_token
+
+
+def test_join_room_stores_token_hash(db):
+    room, _, _ = create_room(db, RoomCreateRequest())
+
+    result = join_room(
+        db,
+        room.room_code,
+        JoinRoomRequest(display_name="Alice"),
+    )
+
+    assert result is not None
+
+    _, participant, session_token = result
+
+    expected_hash = hashlib.sha256(
+        session_token.encode()
+    ).hexdigest()
+
+    assert participant.session_token_hash == expected_hash
+    assert participant.session_token_hash != session_token
+
+
+def test_join_room_returns_none_for_missing_room(db):
+    result = join_room(
+        db,
+        "ZZZZZZ",
+        JoinRoomRequest(display_name="Alice"),
+    )
+
+    assert result is None
+
+
+def test_join_room_rejects_expired_room(db):
+    room, _, _ = create_room(db, RoomCreateRequest())
+
+    room.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db.commit()
+
+    with pytest.raises(RoomNotJoinableError):
+        join_room(
+            db,
+            room.room_code,
+            JoinRoomRequest(display_name="Alice"),
+        )
+
+    db.refresh(room)
+    assert room.status == RoomStatus.EXPIRED
+
+
+def test_join_room_rejects_closed_room(db):
+    room, _, _ = create_room(db, RoomCreateRequest())
+
+    room.status = RoomStatus.CLOSED
+    db.commit()
+
+    with pytest.raises(RoomNotJoinableError):
+        join_room(
+            db,
+            room.room_code,
+            JoinRoomRequest(display_name="Alice"),
+        )
+
+    db.refresh(room)
+    assert room.status == RoomStatus.CLOSED

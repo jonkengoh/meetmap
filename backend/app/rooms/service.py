@@ -7,7 +7,11 @@ from sqlalchemy.orm import Session
 from app.participants.models import Participant
 from app.rooms.codes import generate_room_code
 from app.rooms.models import Room
-from app.rooms.schemas import RoomCreateRequest, RoomStatus, RoomType
+from app.rooms.schemas import RoomCreateRequest, RoomStatus, RoomType, JoinRoomRequest
+
+
+class RoomNotJoinableError(Exception):
+    """Raised when a room cannot accept new participants."""
 
 
 def create_room(
@@ -99,3 +103,60 @@ def lookup_room(
     )
 
     return room, participant_count
+
+
+def join_room(
+    db: Session,
+    room_code: str,
+    request: JoinRoomRequest,
+) -> tuple[Room, Participant, str] | None:
+
+    room_code = room_code.strip().upper()
+
+    room = db.query(Room).filter_by(room_code=room_code).first()
+
+    if room is None:
+        return None
+
+    # Handle SQLite's potentially naive datetime values.
+    expires_at = room.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    now = datetime.now(timezone.utc)
+
+    # Mark an overdue temporary room as expired.
+    if (
+        room.status == RoomStatus.ACTIVE
+        and expires_at is not None
+        and expires_at <= now
+    ):
+        room.status = RoomStatus.EXPIRED
+        db.commit()
+        db.refresh(room)
+
+    if room.status != RoomStatus.ACTIVE:
+        raise RoomNotJoinableError(
+            "This room is no longer accepting participants."
+        )
+
+    session_token = secrets.token_urlsafe(32)
+
+    token_hash = hashlib.sha256(
+        session_token.encode()
+    ).hexdigest()
+
+    participant = Participant(
+        room_id=room.id,
+        display_name=request.display_name,
+        session_token_hash=token_hash,
+        is_owner=False,
+        joined_at=now,
+        last_seen_at=now,
+    )
+
+    db.add(participant)
+    db.commit()
+    db.refresh(participant)
+
+    return room, participant, session_token

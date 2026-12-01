@@ -101,3 +101,47 @@ def test_room_lookup_response_accepts_persistent_room():
 
     assert response.expires_at is None
     assert response.name is None
+
+
+from app.rooms.schemas import JoinRoomRequest, JoinRoomResponse
+
+
+def test_join_room_request_accepts_valid_display_name():
+    request = JoinRoomRequest(display_name="Alice")
+
+    assert request.display_name == "Alice"
+
+
+def test_join_room_request_trims_display_name():
+    request = JoinRoomRequest(display_name="  Alice  ")
+
+    assert request.display_name == "Alice"
+
+
+def test_join_room_request_rejects_blank_display_name():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        JoinRoomRequest(display_name="   ")
+
+
+def test_join_room_request_rejects_name_over_40_characters():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        JoinRoomRequest(display_name="A" * 41)
+
+
+def test_join_room_response_accepts_valid_data():
+    response = JoinRoomResponse(
+        room_code="HK3N76",
+        participant_id="participant-123",
+        display_name="Alice",
+        session_token="example-session-token",
+    )
+
+    assert response.room_code == "HK3N76"
+    assert response.display_name == "Alice"
+    assert response.session_token == "example-session-token"
