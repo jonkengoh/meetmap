@@ -1,5 +1,6 @@
 import pytest
 
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -11,6 +12,7 @@ from app.main import app
 
 from app.rooms.models import Room
 from app.participants.models import Participant
+from app.rooms.schemas import RoomStatus
 
 
 @pytest.fixture
@@ -168,6 +170,8 @@ def test_lookup_room_returns_room(client):
     assert data["participant_count"] == 1
     assert "session_token" not in data
     assert "participant_id" not in data
+
+
 def test_lookup_room_accepts_lowercase_code(client):
     create_response = client.post("/rooms", json={})
     assert create_response.status_code == 201
@@ -187,3 +191,85 @@ def test_lookup_room_returns_404_for_missing_room(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Room not found."
+
+
+def test_join_room_returns_participant(client):
+    create_response = client.post("/rooms", json={})
+    assert create_response.status_code == 201
+
+    room_code = create_response.json()["room_code"]
+
+    response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert data["room_code"] == room_code
+    assert data["display_name"] == "Alice"
+    assert data["participant_id"]
+    assert data["session_token"]
+
+
+def test_join_room_returns_404_for_missing_room(client):
+    response = client.post(
+        "/rooms/ZZZZZZ/join",
+        json={"display_name": "Alice"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_join_room_returns_409_for_expired_room(
+    client,
+    testing_session_factory,
+):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    with testing_session_factory() as db:
+        room = db.query(Room).filter_by(room_code=room_code).first()
+        room.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        db.commit()
+
+    response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_join_room_returns_409_for_closed_room(
+    client,
+    testing_session_factory,
+):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    with testing_session_factory() as db:
+        room = db.query(Room).filter_by(room_code=room_code).first()
+        room.status = RoomStatus.CLOSED
+        db.commit()
+
+    response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_join_room_rejects_blank_display_name(client):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "   "},
+    )
+
+    assert response.status_code == 422
