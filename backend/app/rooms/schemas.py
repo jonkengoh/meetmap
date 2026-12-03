@@ -87,3 +87,10 @@ class JoinRoomResponse(BaseModel):
     participant_id: str
     display_name: str
     session_token: str
+
+
+class ParticipantMeResponse(BaseModel):
+    participant_id: str
+    room_code: str
+    display_name: str
+    is_owner: bool

@@ -273,3 +273,94 @@ def test_join_room_rejects_blank_display_name(client):
     )
 
     assert response.status_code == 422
+
+
+def test_get_my_participant_with_valid_token(client):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    join_response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+    token = join_response.json()["session_token"]
+
+    response = client.get(
+        f"/rooms/{room_code}/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["room_code"] == room_code
+    assert data["display_name"] == "Alice"
+    assert data["is_owner"] is False
+    assert data["participant_id"] == join_response.json()["participant_id"]
+
+    assert "session_token" not in data
+    assert "session_token_hash" not in data
+
+
+def test_get_my_participant_without_token_returns_401(client):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    response = client.get(f"/rooms/{room_code}/me")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Authentication required."
+
+
+def test_get_my_participant_with_invalid_token_returns_401(client):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    response = client.get(
+        f"/rooms/{room_code}/me",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid session token."
+
+
+def test_participant_cannot_access_another_room(client):
+    first_room = client.post("/rooms", json={}).json()
+    second_room = client.post("/rooms", json={}).json()
+
+    join_response = client.post(
+        f"/rooms/{first_room['room_code']}/join",
+        json={"display_name": "Alice"},
+    )
+    token = join_response.json()["session_token"]
+
+    response = client.get(
+        f"/rooms/{second_room['room_code']}/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "You are not a participant in this room."
+    )
+
+
+def test_get_my_participant_for_missing_room_returns_404(client):
+    create_response = client.post("/rooms", json={})
+    room_code = create_response.json()["room_code"]
+
+    join_response = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+    token = join_response.json()["session_token"]
+
+    response = client.get(
+        "/rooms/ZZZZZZ/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Room not found."

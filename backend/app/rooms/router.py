@@ -4,7 +4,10 @@ from sqlalchemy.orm import Session
 from app.dependencies import get_db
 from app.rooms.schemas import RoomCreateRequest, RoomCreateResponse, RoomLookupResponse, JoinRoomRequest, JoinRoomResponse
 from app.rooms.service import create_room, lookup_room, join_room, RoomNotJoinableError
-
+from app.dependencies import get_current_participant
+from app.participants.models import Participant
+from app.rooms.models import Room
+from app.rooms.schemas import ParticipantMeResponse
 
 router = APIRouter(
     prefix="/rooms",
@@ -97,4 +100,39 @@ def join_room_endpoint(
         participant_id=participant.id,
         display_name=participant.display_name,
         session_token=session_token,
+    )
+
+
+@router.get(
+    "/{room_code}/me",
+    response_model=ParticipantMeResponse,
+)
+def get_my_participant(
+    room_code: str,
+    db: Session = Depends(get_db),
+    participant: Participant = Depends(get_current_participant),
+):
+    room = (
+        db.query(Room)
+        .filter_by(room_code=room_code.strip().upper())
+        .first()
+    )
+
+    if room is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found.",
+        )
+
+    if participant.room_id != room.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a participant in this room.",
+        )
+
+    return ParticipantMeResponse(
+        participant_id=participant.id,
+        room_code=room.room_code,
+        display_name=participant.display_name,
+        is_owner=participant.is_owner,
     )
