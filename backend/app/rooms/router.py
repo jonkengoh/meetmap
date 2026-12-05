@@ -7,7 +7,8 @@ from app.rooms.service import create_room, lookup_room, join_room, RoomNotJoinab
 from app.dependencies import get_current_participant
 from app.participants.models import Participant
 from app.rooms.models import Room
-from app.rooms.schemas import ParticipantMeResponse
+from app.rooms.schemas import ParticipantMeResponse, ParticipantListItem, ParticipantListResponse
+from app.participants.service import list_room_participants
 
 router = APIRouter(
     prefix="/rooms",
@@ -135,4 +136,49 @@ def get_my_participant(
         room_code=room.room_code,
         display_name=participant.display_name,
         is_owner=participant.is_owner,
+    )
+
+
+@router.get(
+    "/{room_code}/participants",
+    response_model=ParticipantListResponse,
+)
+def get_room_participants(
+    room_code: str,
+    current_participant: Participant = Depends(
+        get_current_participant
+    ),
+    db: Session = Depends(get_db),
+):
+    room = (
+        db.query(Room)
+        .filter_by(room_code=room_code.strip().upper())
+        .first()
+    )
+
+    if room is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found.",
+        )
+
+    if current_participant.room_id != room.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a participant in this room.",
+        )
+
+    participants = list_room_participants(db, room.id)
+
+    return ParticipantListResponse(
+        participants=[
+            ParticipantListItem(
+                participant_id=participant.id,
+                display_name=participant.display_name,
+                is_owner=participant.is_owner,
+                joined_at=participant.joined_at,
+            )
+            for participant in participants
+        ],
+        participant_count=len(participants),
     )

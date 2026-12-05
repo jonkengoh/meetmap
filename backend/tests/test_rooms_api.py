@@ -364,3 +364,91 @@ def test_get_my_participant_for_missing_room_returns_404(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Room not found."
+
+
+def test_list_room_participants(client):
+    created = client.post(
+        "/rooms",
+        json={"name": "Test Room"},
+    )
+    room = created.json()
+    room_code = room["room_code"]
+    host_token = room["session_token"]
+
+    joined = client.post(
+        f"/rooms/{room_code}/join",
+        json={"display_name": "Alice"},
+    )
+    assert joined.status_code == 201
+
+    response = client.get(
+        f"/rooms/{room_code}/participants",
+        headers={"Authorization": f"Bearer {host_token}"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["participant_count"] == 2
+    assert len(data["participants"]) == 2
+
+    names = {
+        participant["display_name"]
+        for participant in data["participants"]
+    }
+    assert names == {"Host", "Alice"}
+
+    host = next(
+        participant
+        for participant in data["participants"]
+        if participant["display_name"] == "Host"
+    )
+    assert host["is_owner"] is True
+
+    alice = next(
+        participant
+        for participant in data["participants"]
+        if participant["display_name"] == "Alice"
+    )
+    assert alice["is_owner"] is False
+
+    for participant in data["participants"]:
+        assert "session_token" not in participant
+        assert "session_token_hash" not in participant
+
+
+def test_list_room_participants_requires_authentication(client):
+    created = client.post("/rooms", json={})
+    room_code = created.json()["room_code"]
+
+    response = client.get(
+        f"/rooms/{room_code}/participants"
+    )
+
+    assert response.status_code == 401
+
+
+def test_participant_cannot_list_another_rooms_participants(client):
+    first_room = client.post("/rooms", json={}).json()
+    second_room = client.post("/rooms", json={}).json()
+
+    response = client.get(
+        f"/rooms/{second_room['room_code']}/participants",
+        headers={
+            "Authorization": f"Bearer {first_room['session_token']}"
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_list_participants_for_missing_room_returns_404(client):
+    created = client.post("/rooms", json={})
+    token = created.json()["session_token"]
+
+    response = client.get(
+        "/rooms/ABC234/participants",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 404

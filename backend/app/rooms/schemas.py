@@ -4,6 +4,22 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class ParticipantListItem(BaseModel):
+    participant_id: str
+    display_name: str
+    is_owner: bool
+    joined_at: datetime
+
+
+class ParticipantListResponse(BaseModel):
+    participants: list[ParticipantListItem]
+    participant_count: int
+
 
 class RoomType(str, Enum):
     TEMPORARY = "temporary"
