@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, status, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db
@@ -8,7 +8,7 @@ from app.dependencies import get_current_participant
 from app.participants.models import Participant
 from app.rooms.models import Room
 from app.rooms.schemas import ParticipantMeResponse, ParticipantListItem, ParticipantListResponse, RoomCloseResponse
-from app.participants.service import list_room_participants
+from app.participants.service import list_room_participants, ParticipantCannotLeaveError, leave_room
 
 
 
@@ -233,3 +233,41 @@ def close_room_endpoint(
         room_code=closed_room.room_code,
         status=closed_room.status,
     )
+
+
+@router.delete(
+    "/{room_code}/participants/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def leave_room_endpoint(
+    room_code: str,
+    current_participant: Participant = Depends(
+        get_current_participant
+    ),
+    db: Session = Depends(get_db),
+):
+    result = lookup_room(db, room_code)
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found.",
+        )
+
+    room, _ = result
+
+    if current_participant.room_id != room.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a participant in this room.",
+        )
+
+    try:
+        leave_room(db, room, current_participant)
+    except ParticipantCannotLeaveError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

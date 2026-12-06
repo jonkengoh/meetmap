@@ -573,3 +573,126 @@ def test_expired_room_cannot_be_closed(
         )
 
         assert stored_room.status == RoomStatus.EXPIRED
+
+
+def test_participant_can_leave_active_room(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+
+    joined = client.post(
+        f"/rooms/{room['room_code']}/join",
+        json={"display_name": "Alice"},
+    )
+    participant = joined.json()
+
+    response = client.delete(
+        f"/rooms/{room['room_code']}/participants/me",
+        headers={
+            "Authorization": f"Bearer {participant['session_token']}"
+        },
+    )
+
+    assert response.status_code == 204
+
+    # Their session should no longer be valid.
+    me_response = client.get(
+        f"/rooms/{room['room_code']}/me",
+        headers={
+            "Authorization": f"Bearer {participant['session_token']}"
+        },
+    )
+    assert me_response.status_code == 401
+
+    # The room and its owner should remain.
+    lookup = client.get(f"/rooms/{room['room_code']}")
+    assert lookup.json()["participant_count"] == 1
+
+
+def test_owner_cannot_leave_active_room(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+
+    response = client.delete(
+        f"/rooms/{room['room_code']}/participants/me",
+        headers={
+            "Authorization": f"Bearer {room['session_token']}"
+        },
+    )
+
+    assert response.status_code == 409
+
+    # Owner membership must remain intact.
+    me_response = client.get(
+        f"/rooms/{room['room_code']}/me",
+        headers={
+            "Authorization": f"Bearer {room['session_token']}"
+        },
+    )
+    assert me_response.status_code == 200
+
+
+def test_owner_can_leave_closed_room(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+
+    headers = {
+        "Authorization": f"Bearer {room['session_token']}"
+    }
+
+    close_response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers=headers,
+    )
+    assert close_response.status_code == 200
+
+    leave_response = client.delete(
+        f"/rooms/{room['room_code']}/participants/me",
+        headers=headers,
+    )
+
+    assert leave_response.status_code == 204
+
+    # The room still exists, but no participants remain.
+    lookup = client.get(f"/rooms/{room['room_code']}")
+    assert lookup.status_code == 200
+    assert lookup.json()["status"] == "closed"
+    assert lookup.json()["participant_count"] == 0
+
+
+def test_leaving_room_requires_authentication(client):
+    created = client.post("/rooms", json={})
+    room_code = created.json()["room_code"]
+
+    response = client.delete(
+        f"/rooms/{room_code}/participants/me"
+    )
+
+    assert response.status_code == 401
+
+
+def test_participant_cannot_leave_another_rooms_membership(client):
+    first_room = client.post("/rooms", json={}).json()
+    second_room = client.post("/rooms", json={}).json()
+
+    response = client.delete(
+        f"/rooms/{second_room['room_code']}/participants/me",
+        headers={
+            "Authorization": f"Bearer {first_room['session_token']}"
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_leaving_missing_room_returns_404(client):
+    created = client.post("/rooms", json={})
+    token = created.json()["session_token"]
+
+    response = client.delete(
+        "/rooms/ABC234/participants/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 404
+
+
