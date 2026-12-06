@@ -259,7 +259,7 @@ def test_join_room_returns_409_for_closed_room(
         f"/rooms/{room_code}/join",
         json={"display_name": "Alice"},
     )
-
+    assert create_response.status_code == 201
     assert response.status_code == 409
 
 
@@ -452,3 +452,124 @@ def test_list_participants_for_missing_room_returns_404(client):
     )
 
     assert response.status_code == 404
+
+
+def test_room_owner_can_close_room(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+
+    response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers={
+            "Authorization": f"Bearer {room['session_token']}"
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "closed"
+
+
+def test_non_owner_cannot_close_room(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+
+    joined = client.post(
+        f"/rooms/{room['room_code']}/join",
+        json={"display_name": "Alice"},
+    )
+    participant = joined.json()
+
+    response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers={
+            "Authorization": f"Bearer {participant['session_token']}"
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_closing_room_requires_authentication(client):
+    created = client.post("/rooms", json={})
+    room_code = created.json()["room_code"]
+
+    response = client.post(
+        f"/rooms/{room_code}/close"
+    )
+
+    assert response.status_code == 401
+
+
+def test_closing_missing_room_returns_404(client):
+    created = client.post("/rooms", json={})
+    token = created.json()["session_token"]
+
+    response = client.post(
+        "/rooms/ABC234/close",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_already_closed_room_cannot_be_closed_again(client):
+    created = client.post("/rooms", json={})
+    room = created.json()
+    headers = {
+        "Authorization": f"Bearer {room['session_token']}"
+    }
+
+    first_response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers=headers,
+    )
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers=headers,
+    )
+
+    assert second_response.status_code == 409
+
+
+def test_expired_room_cannot_be_closed(
+    client,
+    testing_session_factory,
+):
+    created = client.post("/rooms", json={})
+    assert created.status_code == 201
+
+    room = created.json()
+
+    with testing_session_factory() as db:
+        stored_room = (
+            db.query(Room)
+            .filter_by(room_code=room["room_code"])
+            .first()
+        )
+
+        assert stored_room is not None
+
+        stored_room.expires_at = (
+            datetime.now(timezone.utc) - timedelta(hours=1)
+        )
+        db.commit()
+
+    response = client.post(
+        f"/rooms/{room['room_code']}/close",
+        headers={
+            "Authorization": f"Bearer {room['session_token']}"
+        },
+    )
+
+    assert response.status_code == 409
+
+    with testing_session_factory() as db:
+        stored_room = (
+            db.query(Room)
+            .filter_by(room_code=room["room_code"])
+            .first()
+        )
+
+        assert stored_room.status == RoomStatus.EXPIRED

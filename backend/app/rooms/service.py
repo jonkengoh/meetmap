@@ -14,6 +14,10 @@ class RoomNotJoinableError(Exception):
     """Raised when a room cannot accept new participants."""
 
 
+class RoomNotClosableError(Exception):
+    """Raised when a room cannot be closed."""
+
+
 def create_room(
     db: Session,
     request: RoomCreateRequest,
@@ -160,3 +164,35 @@ def join_room(
     db.refresh(participant)
 
     return room, participant, session_token
+
+
+def close_room(
+    db: Session,
+    room: Room,
+) -> Room:
+    expires_at = room.expires_at
+
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    now = datetime.now(timezone.utc)
+
+    if (
+        room.status == RoomStatus.ACTIVE
+        and expires_at is not None
+        and expires_at <= now
+    ):
+        room.status = RoomStatus.EXPIRED
+        db.commit()
+        db.refresh(room)
+
+    if room.status != RoomStatus.ACTIVE:
+        raise RoomNotClosableError(
+            "This room can no longer be closed."
+        )
+
+    room.status = RoomStatus.CLOSED
+    db.commit()
+    db.refresh(room)
+
+    return room

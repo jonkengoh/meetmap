@@ -110,3 +110,8 @@ class ParticipantMeResponse(BaseModel):
     room_code: str
     display_name: str
     is_owner: bool
+
+
+class RoomCloseResponse(BaseModel):
+    room_code: str
+    status: RoomStatus

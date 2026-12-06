@@ -3,12 +3,14 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import get_db
 from app.rooms.schemas import RoomCreateRequest, RoomCreateResponse, RoomLookupResponse, JoinRoomRequest, JoinRoomResponse
-from app.rooms.service import create_room, lookup_room, join_room, RoomNotJoinableError
+from app.rooms.service import create_room, lookup_room, join_room, close_room, RoomNotJoinableError, RoomNotClosableError
 from app.dependencies import get_current_participant
 from app.participants.models import Participant
 from app.rooms.models import Room
-from app.rooms.schemas import ParticipantMeResponse, ParticipantListItem, ParticipantListResponse
+from app.rooms.schemas import ParticipantMeResponse, ParticipantListItem, ParticipantListResponse, RoomCloseResponse
 from app.participants.service import list_room_participants
+
+
 
 router = APIRouter(
     prefix="/rooms",
@@ -181,4 +183,53 @@ def get_room_participants(
             for participant in participants
         ],
         participant_count=len(participants),
+    )
+
+
+@router.post(
+    "/{room_code}/close",
+    response_model=RoomCloseResponse,
+)
+def close_room_endpoint(
+    room_code: str,
+    current_participant: Participant = Depends(
+        get_current_participant
+    ),
+    db: Session = Depends(get_db),
+):
+    room = (
+        db.query(Room)
+        .filter_by(room_code=room_code.strip().upper())
+        .first()
+    )
+
+    if room is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found.",
+        )
+
+    if current_participant.room_id != room.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a participant in this room.",
+        )
+
+    if not current_participant.is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the room owner can close this room.",
+        )
+
+    try:
+        closed_room = close_room(db, room)
+    except RoomNotClosableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    return RoomCloseResponse(
+        room_code=closed_room.room_code,
+        status=closed_room.status,
     )
